@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SALA DE CONTROL · Incendios España / Catalunya</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+  :root{
+    --bg:#12151a; --panel:#1b2027; --panel2:#232a33; --line:#2a313b;
+    --fire:#ff6b35; --amber:#ffb454; --ok:#57c785; --bad:#ff4d4d;
+    --txt:#e8eaed; --dim:#8a93a0;
+    --mono:ui-monospace,'Cascadia Mono','JetBrains Mono',Consolas,monospace;
+    --cond:'Barlow Condensed','Arial Narrow',Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,Segoe UI,Roboto,sans-serif;overflow:hidden}
+
+  /* ---------- Cabecera / status rail ---------- */
+  header{
+    height:56px;display:flex;align-items:center;gap:14px;padding:0 14px;
+    background:linear-gradient(180deg,#171b21,#12151a);border-bottom:1px solid var(--line);
+    position:relative;z-index:1200;
+  }
+  .brand{font-family:var(--cond);font-weight:700;font-size:22px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+  .brand b{color:var(--fire)}
+  .live{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--ok)}
+  .live .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  #ticker{flex:1;overflow:hidden;white-space:nowrap;font-family:var(--mono);font-size:12px;color:var(--dim)}
+  #ticker span{color:var(--amber)}
+  .hbtn{
+    font-family:var(--cond);font-size:14px;text-transform:uppercase;letter-spacing:.05em;
+    background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+    padding:6px 12px;border-radius:4px;cursor:pointer;white-space:nowrap;
+  }
+  .hbtn:hover{border-color:var(--fire);color:var(--fire)}
+  .hbtn:focus-visible{outline:2px solid var(--amber)}
+
+  /* ---------- Layout ---------- */
+  #app{display:flex;height:calc(100% - 56px)}
+  #map{flex:1;background:#0d1014}
+  aside{
+    width:380px;min-width:380px;background:var(--panel);border-left:1px solid var(--line);
+    display:flex;flex-direction:column;
+  }
+  nav{display:flex;border-bottom:1px solid var(--line)}
+  nav button{
+    flex:1;padding:11px 4px;background:none;border:none;border-bottom:3px solid transparent;
+    color:var(--dim);cursor:pointer;font-family:var(--cond);font-size:15px;
+    text-transform:uppercase;letter-spacing:.05em;font-weight:600;
+  }
+  nav button.on{color:var(--fire);border-bottom-color:var(--fire)}
+  nav button:hover{color:var(--txt)}
+  .tab{display:none;flex:1;overflow-y:auto;padding:14px}
+  .tab.on{display:block}
+  .tab::-webkit-scrollbar{width:8px}
+  .tab::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+
+  h2{font-family:var(--cond);font-size:15px;text-transform:uppercase;letter-spacing:.08em;
+     color:var(--amber);margin:16px 0 8px;border-bottom:1px solid var(--line);padding-bottom:5px}
+  h2:first-child{margin-top:0}
+  p.note{font-size:12px;color:var(--dim);line-height:1.5;margin:6px 0}
+  a{color:var(--amber)}
+
+  .lyr{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:4px;cursor:pointer}
+  .lyr:hover{background:var(--panel2)}
+  .lyr input{accent-color:var(--fire);width:16px;height:16px;cursor:pointer}
+  .lyr .t{font-size:13px}
+  .lyr .s{font-size:11px;color:var(--dim);font-family:var(--mono)}
+  .sw{width:12px;height:12px;border-radius:2px;flex:none}
+
+  .linkrow{display:flex;align-items:center;gap:8px;padding:9px 8px;border:1px solid var(--line);
+    border-radius:5px;margin:6px 0;text-decoration:none;color:var(--txt);font-size:13px;background:var(--panel2)}
+  .linkrow:hover{border-color:var(--amber)}
+  .linkrow .tag{font-family:var(--mono);font-size:10px;color:var(--bg);background:var(--amber);
+    padding:1px 5px;border-radius:3px;font-weight:700;flex:none}
+  .linkrow .tag.r{background:var(--bad);color:#fff}
+  .linkrow .tag.g{background:var(--ok)}
+
+  /* Incidencias tráfico */
+  #incList{display:flex;flex-direction:column;gap:6px}
+  .inc{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--amber);
+    border-radius:4px;padding:8px 10px;cursor:pointer}
+  .inc.cut{border-left-color:var(--bad)}
+  .inc:hover{border-color:var(--amber)}
+  .inc .road{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--amber)}
+  .inc.cut .road{color:var(--bad)}
+  .inc .desc{font-size:12px;color:var(--txt);margin-top:3px;line-height:1.4}
+  .inc .meta{font-size:10px;color:var(--dim);font-family:var(--mono);margin-top:3px}
+  .stat{display:flex;gap:8px;margin:8px 0}
+  .stat .box{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:8px;text-align:center}
+  .stat .n{font-family:var(--cond);font-size:26px;font-weight:700;color:var(--fire)}
+  .stat .l{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  #incMsg{font-size:12px;color:var(--dim);font-family:var(--mono);padding:8px 0}
+  .filterrow{display:flex;gap:6px;margin-bottom:8px}
+  .filterrow button{flex:1;font-size:11px;padding:6px;background:var(--panel2);border:1px solid var(--line);
+    color:var(--dim);border-radius:4px;cursor:pointer;font-family:var(--mono)}
+  .filterrow button.on{color:var(--fire);border-color:var(--fire)}
+
+  input[type=text]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--txt);
+    padding:8px;border-radius:4px;font-family:var(--mono);font-size:12px}
+  input[type=text]:focus{outline:none;border-color:var(--amber)}
+  .apply{margin-top:6px;width:100%;padding:8px;background:var(--fire);border:none;color:#fff;
+    font-weight:700;border-radius:4px;cursor:pointer;font-family:var(--cond);font-size:15px;
+    text-transform:uppercase;letter-spacing:.05em}
+
+  .leaflet-container{font:inherit}
+  .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--panel);color:var(--txt);
+    border:1px solid var(--line)}
+  .leaflet-popup-content{font-size:12px;line-height:1.45}
+  .dotmark{border-radius:50%;border:2px solid #fff3}
+
+  footer.legend{
+    position:absolute;bottom:10px;left:10px;z-index:1100;background:#12151acc;border:1px solid var(--line);
+    border-radius:5px;padding:8px 10px;font-size:11px;backdrop-filter:blur(4px)
+  }
+  .legend .li{display:flex;align-items:center;gap:6px;margin:2px 0;color:var(--dim)}
+
+  @media (max-width:860px){
+    #app{flex-direction:column}
+    aside{width:100%;min-width:0;height:46%;border-left:none;border-top:1px solid var(--line)}
+    #ticker{display:none}
+    .brand{font-size:17px}
+  }
+  @media (prefers-reduced-motion:reduce){ .live .dot{animation:none} }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">🔥 SALA DE <b>CONTROL</b></div>
+  <div class="live"><div class="dot"></div>EN DIRECTO</div>
+  <div id="ticker">Cargando incidencias del Servei Català de Trànsit…</div>
+  <button class="hbtn" onclick="flyES()">España</button>
+  <button class="hbtn" onclick="flyCAT()">Catalunya</button>
+  <button class="hbtn" onclick="refreshAll()" id="btnRefresh">↻ Actualizar</button>
+</header>
+
+<div id="app">
+  <div id="map"></div>
+
+  <aside>
+    <nav>
+      <button class="on" data-tab="fire">🔥 Incendios</button>
+      <button data-tab="road">🚧 Tráfico</button>
+      <button data-tab="warn">⚠️ Avisos</button>
+      <button data-tab="src">📋 Fuentes</button>
+    </nav>
+
+    <!-- ========== INCENDIOS ========== -->
+    <section class="tab on" id="tab-fire">
+      <h2>Focos térmicos NASA GIBS (sin key)</h2>
+      <label class="lyr"><input type="checkbox" id="ly-gibs-n20" checked>
+        <div class="sw" style="background:#ff2d2d"></div>
+        <div><div class="t">VIIRS NOAA-20 · 375 m (hoy)</div><div class="s">gibs.earthdata.nasa.gov · fecha: <span id="gibsDate">–</span></div></div>
+      </label>
+      <label class="lyr"><input type="checkbox" id="ly-gibs-n21" checked>
+        <div class="sw" style="background:#ff6b35"></div>
+        <div><div class="t">VIIRS NOAA-21 · 375 m (hoy)</div><div class="s">segunda constelación · más cobertura</div></div>
+      </label>
+      <label class="lyr"><input type="checkbox" id="ly-gibs-prev">
+        <div class="sw" style="background:#ff8a5c"></div>
+        <div><div class="t">NOAA-20 · día anterior</div><div class="s">si la pasada de hoy aún no está procesada</div></div>
+      </label>
+      <p class="note"><b style="color:var(--amber)">Escala:</b> estos focos solo se dibujan a nivel autonómico/regional. Si haces zoom a nivel calle desaparecen (limitación de NASA, no del panel). Empieza viendo toda Cataluña o España. Latencia ~3-12 h desde el paso del satélite.</p>
+
+      <h2>Capas EFFIS · Copernicus (experimental)</h2>
+      <label class="lyr"><input type="checkbox" id="ly-viirs">
+        <div class="sw" style="background:#ff4d4d"></div>
+        <div><div class="t">Focos activos VIIRS (375 m)</div><div class="s">últimas detecciones · act. ~6×/día</div></div>
+      </label>
+      <label class="lyr"><input type="checkbox" id="ly-modis">
+        <div class="sw" style="background:#ff6b35"></div>
+        <div><div class="t">Focos activos MODIS (1 km)</div><div class="s">complemento Terra/Aqua</div></div>
+      </label>
+      <label class="lyr"><input type="checkbox" id="ly-ba">
+        <div class="sw" style="background:#7a3b2e"></div>
+        <div><div class="t">Perímetros quemados (temporada)</div><div class="s">effis.ba · cartografiado manual</div></div>
+      </label>
+      <label class="lyr"><input type="checkbox" id="ly-fwi">
+        <div class="sw" style="background:linear-gradient(90deg,#2b8a3e,#ffd43b,#e03131)"></div>
+        <div><div class="t">Riesgo de incendio hoy (índice FWI)</div><div class="s">previsión ECMWF · semitransparente</div></div>
+      </label>
+      <p class="note">Los focos son anomalías térmicas satelitales: pueden incluir falsos positivos (industria, quemas agrícolas) y omitir fuegos pequeños o bajo nubes. La posición tiene la precisión del píxel del sensor.</p>
+
+      <h2>🎯 Focos reales FIRMS (recomendado)</h2>
+      <p class="note">Esta es la fuente fiable: <b>puntos exactos con hora de detección</b>, sin el problema de escala de las teselas. Se ven a cualquier zoom. Necesita una MAP_KEY gratuita de <a href="https://firms.modaps.eosdis.nasa.gov/api/map_key/" target="_blank" rel="noopener">firms.modaps.eosdis.nasa.gov</a> (registro en 1 min, la llave llega al instante). Se guarda en tu navegador; no la vuelvas a pegar.</p>
+      <input type="text" id="firmsKey" placeholder="Pega aquí tu MAP_KEY">
+      <button class="apply" onclick="applyFirms()">Cargar focos reales (24 h)</button>
+      <div id="firmsMsg" style="font-size:12px;color:var(--dim);font-family:var(--mono);margin-top:8px"></div>
+      <p class="note">Consulta los 3 satélites VIIRS + MODIS sobre Península y Baleares en las últimas 24 h. Rojo = alta confianza, amarillo = baja. Latencia típica ~3 h desde el paso del satélite.</p>
+
+      <h2>Mapa base</h2>
+      <label class="lyr"><input type="radio" name="base" value="dark" checked><div class="t">Oscuro (Carto)</div></label>
+      <label class="lyr"><input type="radio" name="base" value="osm"><div class="t">Callejero (OSM)</div></label>
+      <label class="lyr"><input type="radio" name="base" value="sat"><div class="t">Satélite (Esri)</div></label>
+      <label class="lyr"><input type="radio" name="base" value="topo"><div class="t">Topográfico (OpenTopoMap)</div></label>
+    </section>
+
+    <!-- ========== TRÁFICO ========== -->
+    <section class="tab" id="tab-road">
+      <div class="stat">
+        <div class="box"><div class="n" id="stTotal">–</div><div class="l">Incidencias CAT</div></div>
+        <div class="box"><div class="n" id="stCuts" style="color:var(--bad)">–</div><div class="l">Cortes totales</div></div>
+        <div class="box"><div class="n" id="stAge">–</div><div class="l">Min. desde act.</div></div>
+      </div>
+      <div class="filterrow">
+        <button class="on" data-f="all">TODAS</button>
+        <button data-f="cut">SOLO CORTES</button>
+      </div>
+      <div id="incMsg"></div>
+      <div id="incList"></div>
+
+      <h2>Resto de España (DGT)</h2>
+      <p class="note">La DGT no publica un API abierto consultable desde el navegador; su fuente DATEX II requiere servidor intermedio. Consulta directa:</p>
+      <a class="linkrow" href="https://infocar.dgt.es/etraffic/" target="_blank" rel="noopener"><span class="tag">DGT</span> Mapa oficial de incidencias en carretera (toda España)</a>
+      <a class="linkrow" href="https://cit.transit.gencat.cat/cit/appjava/views/incidents.xhtml" target="_blank" rel="noopener"><span class="tag">SCT</span> Buscador oficial de afectaciones · Catalunya</a>
+    </section>
+
+    <!-- ========== AVISOS ========== -->
+    <section class="tab" id="tab-warn">
+      <h2>Confinamientos y evacuaciones</h2>
+      <p class="note"><b style="color:var(--amber)">Importante:</b> no existe un API público con polígonos de zonas confinadas. Las órdenes de confinamiento/evacuación se emiten por Protecció Civil (avisos ES-Alert al móvil y canales oficiales). Estos son los canales donde aparecen primero:</p>
+      <a class="linkrow" href="https://x.com/emergenciescat" target="_blank" rel="noopener"><span class="tag r">CAT</span> @emergenciescat — Protecció Civil (INFOCAT, confinamientos)</a>
+      <a class="linkrow" href="https://x.com/bomberscat" target="_blank" rel="noopener"><span class="tag r">CAT</span> @bomberscat — Bombers Generalitat (partes de intervención)</a>
+      <a class="linkrow" href="https://interior.gencat.cat/ca/arees_dactuacio/proteccio_civil/consells_autoproteccio_emergencia/incendi_forestal/" target="_blank" rel="noopener"><span class="tag">CAT</span> Protecció Civil — estado de planes (INFOCAT)</a>
+      <a class="linkrow" href="https://x.com/112" target="_blank" rel="noopener"><span class="tag r">ES</span> @112 y cuentas 112 autonómicas</a>
+
+      <h2>Peligro y meteo</h2>
+      <a class="linkrow" href="https://www.aemet.es/es/eltiempo/prediccion/avisos" target="_blank" rel="noopener"><span class="tag">ES</span> AEMET — Avisos meteorológicos (Meteoalerta)</a>
+      <a class="linkrow" href="https://www.aemet.es/es/eltiempo/prediccion/incendios" target="_blank" rel="noopener"><span class="tag">ES</span> AEMET — Riesgo de incendio forestal</a>
+      <a class="linkrow" href="https://www.meteo.cat/prediccio/perill-incendi" target="_blank" rel="noopener"><span class="tag">CAT</span> Meteocat — Peligro de incendio</a>
+      <a class="linkrow" href="https://interior.gencat.cat/ca/arees_dactuacio/bombers/prevencio_d_incendis_forestals/pla_alfa/" target="_blank" rel="noopener"><span class="tag">CAT</span> Pla Alfa — nivel operativo por municipio</a>
+
+      <h2>Restricciones de acceso al medio natural</h2>
+      <a class="linkrow" href="https://agricultura.gencat.cat/ca/ambits/medi-natural/incendis-forestals/" target="_blank" rel="noopener"><span class="tag g">CAT</span> Restricciones de acceso a macizos forestales</a>
+      <p class="note">Con Pla Alfa 3 se cierran macizos enteros al acceso: revísalo antes de subir a probar el Smart por carreteras de montaña en plena ola de calor.</p>
+    </section>
+
+    <!-- ========== FUENTES ========== -->
+    <section class="tab" id="tab-src">
+      <h2>Cómo funciona este panel</h2>
+      <p class="note"><b>Capas de fuego principales:</b> NASA GIBS (teselas WMTS públicas, sin key) con anomalías térmicas VIIRS 375 m del día en curso y del anterior. Detección dentro de ~3 h del paso del satélite; la tesela del día puede tardar unas horas en publicarse.</p>
+      <p class="note"><b>Capas EFFIS (experimental):</b> WMS público de Copernicus/JRC. Los nombres de capa no están documentados oficialmente; si alguna no pinta, desactívala y usa las de GIBS.</p>
+      <p class="note"><b>Tráfico Catalunya:</b> dataset «Incidències viàries en temps real» (uyam-bs37) del portal de datos abiertos de la Generalitat, vía API Socrata. Actualización continua. Si el esquema del dataset cambia, el panel muestra el error y el enlace oficial.</p>
+      <p class="note"><b>Refresco automático:</b> incidencias cada 5 min; capas WMS al mover el mapa o pulsar ↻.</p>
+      <h2>Límites que debes conocer</h2>
+      <p class="note">1 · Un foco satelital ≠ incendio declarado. La confirmación oficial la dan Bombers/@emergenciescat.<br>
+      2 · Confinamientos: solo por canales oficiales, aquí no se dibujan automáticamente.<br>
+      3 · DGT sin capa en vivo por falta de API abierta con CORS.<br>
+      4 · Este archivo debe abrirse en tu navegador (doble clic); dentro del chat las peticiones externas están bloqueadas.</p>
+      <h2>Créditos de datos</h2>
+      <p class="note">© Copernicus EMS / EFFIS (JRC) · NASA FIRMS · Generalitat de Catalunya (SCT, llicència oberta) · © OpenStreetMap contributors · Carto · Esri · OpenTopoMap.</p>
+    </section>
+  </aside>
+</div>
+
+<footer class="legend" id="legend">
+  <div class="li"><span class="sw" style="background:#ff4d4d;width:10px;height:10px;border-radius:50%"></span> Foco térmico (satélite)</div>
+  <div class="li"><span class="sw" style="background:#ffb454;width:10px;height:10px;border-radius:50%"></span> Incidencia tráfico</div>
+  <div class="li"><span class="sw" style="background:#ff1a1a;width:10px;height:10px;border-radius:50%"></span> Carretera cortada</div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ================= MAPA ================= */
+const map = L.map('map',{zoomControl:true, attributionControl:true}).setView([40.2,-3.6],6);
+
+const bases = {
+  dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OSM · Carto'}),
+  osm:  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}),
+  sat:  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri'}),
+  topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap'})
+};
+let curBase = bases.dark.addTo(map);
+document.querySelectorAll('input[name=base]').forEach(r=>{
+  r.addEventListener('change',()=>{ map.removeLayer(curBase); curBase = bases[r.value].addTo(map); curBase.bringToBack(); });
+});
+
+function flyES(){ map.flyTo([40.2,-3.6],6); }
+function flyCAT(){ map.flyTo([41.75,1.7],8); setTimeout(checkZoom,300); }
+
+/* ============ CAPAS WMS EFFIS (Copernicus) ============ */
+const GWIS = 'https://ies-ows.jrc.ec.europa.eu/gwis';
+function effisLayer(name,opts={}){
+  return L.tileLayer.wms(GWIS, Object.assign({
+    layers:name, format:'image/png', transparent:true, version:'1.1.1',
+    attribution:'© Copernicus EMS · EFFIS/JRC'
+  },opts));
+}
+const wms = {
+  viirs: effisLayer('viirs.hs'),
+  modis: effisLayer('modis.hs'),
+  ba:    effisLayer('effis.ba',{opacity:.75}),
+  fwi:   effisLayer('ecmwf.fwi',{opacity:.45})
+};
+[['ly-viirs','viirs'],['ly-modis','modis'],['ly-ba','ba'],['ly-fwi','fwi']].forEach(([id,k])=>{
+  document.getElementById(id).addEventListener('change',e=>{
+    e.target.checked ? wms[k].addTo(map) : map.removeLayer(wms[k]);
+  });
+});
+
+/* ============ NASA GIBS (WMTS público, sin key) ============ */
+function isoDay(offset=0){const d=new Date(Date.now()-offset*864e5);return d.toISOString().slice(0,10);}
+function gibsLayer(name,date){
+  return L.tileLayer(
+    'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/'+name+'/default/'+date+'/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png',
+    {maxNativeZoom:9,minZoom:2,maxZoom:19,opacity:1,attribution:'NASA EOSDIS GIBS'}
+  );
+}
+// Capas válidas a jul-2026: NOAA-20 y NOAA-21 sanos; SNPP con anomalía desde mar-2026.
+const gibs={
+  n20: {name:'VIIRS_NOAA20_Thermal_Anomalies_375m_All', layer:null, offset:0},
+  n21: {name:'VIIRS_NOAA21_Thermal_Anomalies_375m_All', layer:null, offset:0},
+  prev:{name:'VIIRS_NOAA20_Thermal_Anomalies_375m_All', layer:null, offset:1}
+};
+function rebuildGibs(){
+  document.getElementById('gibsDate').textContent=isoDay(0);
+  for(const [k,g] of Object.entries(gibs)){
+    const cb=document.getElementById('ly-gibs-'+k);
+    if(g.layer){map.removeLayer(g.layer);g.layer=null;}
+    if(cb && cb.checked){ g.layer=gibsLayer(g.name,isoDay(g.offset)).addTo(map); }
+  }
+}
+['n20','n21','prev'].forEach(k=>{
+  const el=document.getElementById('ly-gibs-'+k);
+  if(el) el.addEventListener('change',rebuildGibs);
+});
+rebuildGibs();
+
+// Aviso de escala: los focos GIBS solo se ven a escala regional.
+const zoomWarn=L.control({position:'topright'});
+zoomWarn.onAdd=function(){
+  const d=L.DomUtil.create('div');
+  d.style.cssText='background:#12151add;border:1px solid #ffb454;color:#ffb454;padding:6px 10px;border-radius:5px;font-size:12px;max-width:220px;display:none';
+  d.id='zoomWarn';
+  d.innerHTML='🔍 Aleja el zoom (nivel autonómico) para ver los focos térmicos. A nivel calle no se dibujan.';
+  return d;
+};
+zoomWarn.addTo(map);
+function checkZoom(){
+  const w=document.getElementById('zoomWarn');
+  if(w) w.style.display = (map.getZoom()>10) ? 'block' : 'none';
+}
+map.on('zoomend',checkZoom); checkZoom();
+
+/* ============ NASA FIRMS vectorial (puntos reales, sin problema de zoom) ============ */
+let firmsGroup=L.layerGroup(), firmsKey=localStorage.getItem('firmsKey')||'';
+// Bounding box de la Península + Baleares: west,south,east,north
+const BBOX_ES='-10,35,5,44';
+const SENSORS=['VIIRS_NOAA20_NRT','VIIRS_NOAA21_NRT','VIIRS_SNPP_NRT','MODIS_NRT'];
+
+function csvToObjs(txt){
+  const [head,...rows]=txt.trim().split('\n');
+  const cols=head.split(',');
+  return rows.filter(r=>r).map(r=>{
+    const v=r.split(','); const o={};
+    cols.forEach((c,i)=>o[c.trim()]=v[i]); return o;
+  });
+}
+async function applyFirms(){
+  const key=(document.getElementById('firmsKey').value.trim())||firmsKey;
+  const msg=document.getElementById('firmsMsg');
+  if(!key){msg.textContent='Introduce una MAP_KEY para activar los focos reales.';return;}
+  firmsKey=key; localStorage.setItem('firmsKey',key);
+  msg.textContent='⟳ Consultando FIRMS (últimas 24 h)…';
+  firmsGroup.clearLayers().addTo(map);
+  let total=0, errs=0;
+  for(const s of SENSORS){
+    const url='https://firms.modaps.eosdis.nasa.gov/api/area/csv/'+key+'/'+s+'/'+BBOX_ES+'/1';
+    try{
+      const r=await fetch(url);
+      const t=await r.text();
+      if(t.includes('Invalid')||t.includes('error')){errs++;continue;}
+      const pts=csvToObjs(t);
+      pts.forEach(p=>{
+        const lat=+p.latitude, lon=+p.longitude;
+        if(isNaN(lat)||isNaN(lon)) return;
+        const conf=(p.confidence||'').toLowerCase();
+        const col = conf==='h'||conf==='high' ? '#ff1a1a' : conf==='l'||conf==='low' ? '#ffd43b' : '#ff8a3c';
+        L.circleMarker([lat,lon],{radius:5,weight:1,color:'#fff8',fillColor:col,fillOpacity:.9})
+          .bindPopup('<b style="color:'+col+'">🔥 Foco '+s.split('_')[0]+' '+s.split('_')[1]+'</b><br>'
+            +'Detectado: '+(p.acq_date||'?')+' '+(p.acq_time||'')+' UTC<br>'
+            +'Confianza: '+(p.confidence||'?')+' · FRP: '+(p.frp||'?')+' MW<br>'
+            +'<span style="color:#8a93a0">'+lat.toFixed(3)+', '+lon.toFixed(3)+'</span>')
+          .addTo(firmsGroup);
+        total++;
+      });
+    }catch(e){errs++;}
+  }
+  msg.innerHTML= total
+    ? '✅ <b style="color:var(--fire)">'+total+' focos</b> en 24 h (Península+Baleares). Rojo=alta confianza, amarillo=baja.'
+    : (errs===SENSORS.length
+        ? '⚠ Ningún sensor respondió. Revisa la MAP_KEY.'
+        : 'Sin focos detectados en las últimas 24 h en la zona. La capa funciona; el cielo está limpio.');
+}
+if(firmsKey){ setTimeout(applyFirms,800); }
+
+/* ============ INCIDENCIAS SCT (Socrata) ============ */
+const SCT_URL='https://analisi.transparenciacatalunya.cat/resource/uyam-bs37.json?$limit=400';
+const incGroup=L.layerGroup().addTo(map);
+let incData=[], lastFetch=null, filterMode='all';
+
+const CUT_RE=/(tall|corta|cortad|tancad|cerrad)/i;
+
+function findCoords(row){
+  // Esquema desconocido a priori: buscar lat/lon de forma robusta
+  let lat=null,lon=null;
+  for(const [k,v] of Object.entries(row)){
+    if(v && typeof v==='object'){
+      if(v.latitude&&v.longitude){lat=+v.latitude;lon=+v.longitude;}
+      if(Array.isArray(v.coordinates)&&v.coordinates.length===2){lon=+v.coordinates[0];lat=+v.coordinates[1];}
+    }
+    const kk=k.toLowerCase();
+    if(/lat/.test(kk)&&!isNaN(+v)) lat=+v;
+    if(/(lon|lng)/.test(kk)&&!isNaN(+v)) lon=+v;
+  }
+  if(lat&&lon&&lat>35&&lat<45&&lon>-10&&lon<5) return [lat,lon];
+  return null;
+}
+function pick(row,keys){ for(const k of keys){ if(row[k]) return String(row[k]); }
+  return ''; }
+
+async function fetchSCT(){
+  const msg=document.getElementById('incMsg');
+  msg.textContent='⟳ Consultando SCT…';
+  try{
+    const r=await fetch(SCT_URL);
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const rows=await r.json();
+    incData=rows.map(row=>{
+      const desc = pick(row,['descripcio','descripcion','description','causa','titol','titulo'])
+                || Object.values(row).filter(v=>typeof v==='string').sort((a,b)=>b.length-a.length)[0] || 'Incidencia';
+      const road = pick(row,['carretera','via','ctra','road']);
+      const dat  = pick(row,['data','date','data_hora','datahora','actualitzacio']);
+      const txt  = (desc+' '+road+' '+JSON.stringify(row)).slice(0,2000);
+      return { desc, road: road||'—', dat, cut: CUT_RE.test(txt), coords: findCoords(row) };
+    });
+    lastFetch=Date.now();
+    renderInc();
+    msg.textContent='';
+  }catch(err){
+    msg.innerHTML='⚠ No se pudo leer el dataset SCT ('+err.message+'). Puede haber cambiado de esquema. Usa el <a href="https://cit.transit.gencat.cat/cit/appjava/views/incidents.xhtml" target="_blank" rel="noopener">buscador oficial</a>.';
+    document.getElementById('ticker').textContent='SCT no disponible — capas satélite operativas.';
+  }
+}
+
+function renderInc(){
+  const list=document.getElementById('incList');
+  incGroup.clearLayers();
+  const shown = incData.filter(i=>filterMode==='all'||i.cut);
+  const cuts  = incData.filter(i=>i.cut).length;
+
+  document.getElementById('stTotal').textContent=incData.length;
+  document.getElementById('stCuts').textContent=cuts;
+  document.getElementById('stAge').textContent= lastFetch? Math.round((Date.now()-lastFetch)/60000):'–';
+  document.getElementById('ticker').innerHTML=
+    'SCT Catalunya · <span>'+incData.length+'</span> incidencias activas · <span>'+cuts+'</span> cortes · act. '+new Date(lastFetch).toLocaleTimeString('es-ES');
+
+  list.innerHTML='';
+  shown.slice(0,120).forEach(i=>{
+    const el=document.createElement('div');
+    el.className='inc'+(i.cut?' cut':'');
+    el.innerHTML='<div class="road">'+esc(i.road)+(i.cut?'  · CORTE':'')+'</div>'
+      +'<div class="desc">'+esc(i.desc.slice(0,180))+'</div>'
+      +(i.dat?'<div class="meta">'+esc(i.dat)+'</div>':'');
+    if(i.coords){
+      el.addEventListener('click',()=>{map.flyTo(i.coords,12);});
+      const m=L.circleMarker(i.coords,{radius:6,weight:1,color:'#fff5',
+        fillColor:i.cut?'#ff1a1a':'#ffb454',fillOpacity:.95});
+      m.bindPopup('<b style="color:'+(i.cut?'#ff4d4d':'#ffb454')+'">'+esc(i.road)+'</b><br>'+esc(i.desc.slice(0,240)));
+      incGroup.addLayer(m);
+    }
+    list.appendChild(el);
+  });
+  if(!shown.length) list.innerHTML='<p class="note">Sin incidencias con este filtro. Buen momento para salir a rodar.</p>';
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+document.querySelectorAll('.filterrow button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('.filterrow button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on'); filterMode=b.dataset.f; renderInc();
+  });
+});
+
+/* ============ Pestañas ============ */
+document.querySelectorAll('nav button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    document.getElementById('tab-'+b.dataset.tab).classList.add('on');
+  });
+});
+
+/* ============ Refresco ============ */
+function refreshAll(){
+  const btn=document.getElementById('btnRefresh');
+  btn.textContent='⟳ …';
+  Object.values(wms).forEach(l=>{ if(map.hasLayer(l)) l.setParams({_:Date.now()}); });
+  rebuildGibs();
+  if(firmsKey) applyFirms();
+  fetchSCT().finally(()=>{btn.textContent='↻ Actualizar';});
+}
+fetchSCT();
+setInterval(fetchSCT, 5*60*1000);           // incidencias cada 5 min
+setInterval(()=>{                            // recuenta el reloj "min desde act."
+  if(lastFetch) document.getElementById('stAge').textContent=Math.round((Date.now()-lastFetch)/60000);
+},30000);
+</script>
+</body>
+</html>
